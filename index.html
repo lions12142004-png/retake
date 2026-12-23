@@ -60,9 +60,16 @@ input[type=range]{width:100%}
 .shutter.armed span{background:var(--ok)}
 .sheet{position:fixed;inset:0;background:rgb(0 0 0 / .94);display:flex;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top,0px) + 10px) calc(env(safe-area-inset-right,0px) + 12px) calc(env(safe-area-inset-bottom,0px) + 10px) calc(env(safe-area-inset-left,0px) + 12px);z-index:5}
 .sheet .imgbox{position:relative;flex:1;min-height:0}
-.sheet img,.sheet canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.sheet .imgbox img,.sheet .imgbox canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .info{font-family:var(--mono);font-size:12px;color:var(--muted)}
 .warn{color:var(--warn);font-size:12px}
+.gitem{background:var(--panel2);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;font-size:11px}
+.gitem img{width:100%;aspect-ratio:4/3;object-fit:contain;background:#000;border-radius:4px}
+.gitem .row button{flex:1;font-size:12px;padding:5px}
+@media (orientation:landscape){#sheet{display:grid;grid-template-columns:1fr 290px;grid-auto-rows:auto;align-content:start}
+  #sheet>#cbox{grid-column:1;grid-row:1 / span 8;height:calc(100vh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 20px)}
+  #sheet>*:not(#cbox){grid-column:2}}
+#cmode{overflow:visible;flex:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr))}#cmode button{white-space:nowrap}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -122,6 +129,8 @@ input[type=range]{width:100%}
   <label class="lbl" for="thr">一致度のしきい値 <b id="thrTxt" style="font-family:var(--mono)"></b></label>
   <input type="range" id="thr" min="30" max="95" value="60">
 
+  <button class="btn" id="galBtn" type="button">撮影した写真(端末内に保存済み) <b id="galCount">0</b> 枚</button>
+
   <div class="shutterRow">
     <button class="shutter" id="shutter" type="button" aria-label="シャッター"><span></span></button>
     <div class="lbl" style="flex:1">全部の項目が緑になって0.7秒止まると、自動で撮影します。手動でも撮れます。</div>
@@ -129,14 +138,36 @@ input[type=range]{width:100%}
 </div>
 
 <div class="sheet" id="sheet" hidden>
-  <div class="imgbox"><img id="shot" alt="撮影した写真"><canvas id="shotOv"></canvas></div>
+  <div class="seg" id="cmode">
+    <button type="button" data-m="side">並べる</button>
+    <button type="button" data-m="ghost" class="sel">重ねる</button>
+    <button type="button" data-m="edge">輪郭2色</button>
+    <button type="button" data-m="wipe">左右分割</button>
+    <button type="button" data-m="diff">差分</button>
+    <button type="button" data-m="flick">交互</button>
+    <button type="button" data-m="cur">今回だけ</button>
+  </div>
+  <div class="imgbox" id="cbox"><canvas id="cmp" style="touch-action:none"></canvas>
+    <div style="position:absolute;right:6px;bottom:6px;display:flex;gap:6px">
+      <button class="btn" id="cZin" type="button">＋</button><button class="btn" id="cZout" type="button">－</button><button class="btn" id="cFit" type="button">全体</button>
+    </div>
+  </div>
+  <div class="row"><span class="lbl" id="cLbl" style="min-width:5em">1回目の濃さ</span><input type="range" id="cSlider" class="grow" min="0" max="100" value="50"></div>
+  <div class="info" id="cLegend"></div>
   <div class="info" id="shotInfo"></div>
   <div class="row">
-    <button class="btn big primary" id="saveBtn" type="button">写真を保存</button>
-    <button class="btn big" id="cmpBtn" type="button">1回目と重ねる</button>
-    <button class="btn big" id="retake" type="button">撮り直す</button>
+    <button class="btn big primary" id="saveBtn" type="button">写真アプリに保存</button>
+    <button class="btn big" id="retake" type="button">撮影に戻る</button>
   </div>
   <div class="info" id="saveMsg"></div>
+</div>
+
+<div class="sheet" id="gallery" hidden>
+  <div class="row" style="justify-content:space-between"><b style="font-size:16px">撮影した写真</b><button class="btn" id="galClose" type="button">閉じる</button></div>
+  <p class="info" style="margin:0">シャッターを切った写真は、すべてこのアプリの中に自動で保存されています。「まとめて写真アプリに保存」で、写真アプリにも保存してください。</p>
+  <div class="row"><button class="btn big primary" id="galShareAll" type="button">まとめて写真アプリに保存</button></div>
+  <div class="info" id="galMsg"></div>
+  <div id="galList" style="flex:1;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start"></div>
 </div>
 
 <script>
@@ -270,7 +301,7 @@ function analyze(){
     for(let dy=-SHIFT;dy<=SHIFT;dy++)for(let dx=-SHIFT;dx<=SHIFT;dx++){const s=ncc(refMap,R,AW,mapH,dx,dy);
       if(s>best.s)best={s,dx,dy,a,k};if(k===1&&!a&&!dx&&!dy)zero=s;}}
   busy=false;lastRes={best,zero};
-  const score=Math.max(0,zero);$('#scoreTxt').textContent=score.toFixed(2);
+  const score=Math.min(1,Math.max(0,zero));$('#scoreTxt').textContent=score.toFixed(2);
   const bar=$('#scoreBar');bar.style.width=Math.min(100,score*100)+'%';
   const pct=v=>(v/AW*100).toFixed(1);
   const shOk=Math.abs(best.dx)<=1&&Math.abs(best.dy)<=1,scOk=best.k===1,roOk=best.a===0;
@@ -304,6 +335,38 @@ function drawArrow(b){drawOverlay();if(!ref||mode==='off')return;if(Math.abs(b.d
   g.font=`${12*d}px sans-serif`;g.fillText('顔をこの向きへ',ex+8*d,ey);}
 setInterval(analyze,200);
 
+
+/* ---------- in-app storage: every shot is kept the moment it is taken ---------- */
+let dbP=null;
+function db(){if(dbP)return dbP;dbP=new Promise((res,rej)=>{const r=indexedDB.open('retake-guide',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('shots',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});return dbP;}
+async function dbPut(rec){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('shots','readwrite');t.objectStore('shots').put(rec);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+async function dbAll(){const d=await db();return new Promise((res,rej)=>{const r=d.transaction('shots').objectStore('shots').getAll();r.onsuccess=()=>res(r.result.sort((a,b)=>b.id-a.id));r.onerror=()=>rej(r.error);});}
+async function dbDel(id){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('shots','readwrite');t.objectStore('shots').delete(id);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);});}
+async function refreshCount(){try{$('#galCount').textContent=(await dbAll()).length;}catch(e){$('#galCount').textContent='?';}}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
+refreshCount();
+async function shareFiles(files,msgEl){
+  if(navigator.canShare&&navigator.canShare({files})){try{await navigator.share({files});msgEl.textContent='共有メニューで「画像を保存」を選ぶと写真アプリに保存されます';return;}
+    catch(e){if(e.name==='AbortError'){msgEl.textContent='キャンセルしました(写真はアプリ内に残っています)';return;}}}
+  for(const f of files){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();}
+  msgEl.textContent='ダウンロードしました(「ファイル」アプリのダウンロード)';}
+const urls=[];
+async function openGallery(){urls.splice(0).forEach(u=>URL.revokeObjectURL(u));const list=$('#galList');list.innerHTML='';let all=[];
+  try{all=await dbAll();}catch(e){$('#galMsg').textContent='保存領域を開けませんでした';}
+  $('#galMsg').textContent=all.length?`${all.length} 枚`:'まだ写真はありません';
+  for(const r of all){const u=URL.createObjectURL(r.blob);urls.push(u);const el=document.createElement('div');el.className='gitem';
+    el.innerHTML=`<img alt=""><div></div><div class="row"><button class="btn" data-a="cmp">比較</button><button class="btn" data-a="share">保存</button><button class="btn" data-a="del">削除</button></div>`;
+    el.querySelector('img').src=u;el.children[1].textContent=r.name+(r.info?' ・ '+r.info:'');
+    el.querySelector('[data-a=cmp]').onclick=()=>{lastBlob=r.blob;lastName=r.name;$('#shotInfo').textContent=r.name+(r.info?' ・ '+r.info:'');$('#saveMsg').textContent='';$('#gallery').hidden=true;openCompare(r.blob);};
+    el.querySelector('[data-a=share]').onclick=()=>shareFiles([new File([r.blob],r.name,{type:'image/jpeg'})],$('#galMsg'));
+    const del=el.querySelector('[data-a=del]');del.onclick=async()=>{if(!del.dataset.armed){del.dataset.armed=1;del.textContent='本当に削除';del.style.color='var(--bad)';
+      setTimeout(()=>{if(del.isConnected){delete del.dataset.armed;del.textContent='削除';del.style.color='';}},3000);return;}
+      await dbDel(r.id);refreshCount();openGallery();};
+    list.appendChild(el);}
+  $('#gallery').hidden=false;}
+$('#galBtn').onclick=openGallery;$('#galClose').onclick=()=>{$('#gallery').hidden=true;};
+$('#galShareAll').onclick=async()=>{const all=await dbAll();if(!all.length)return;shareFiles(all.map(r=>new File([r.blob],r.name,{type:'image/jpeg'})),$('#galMsg'));};
 /* ---------- capture & save ---------- */
 function beep(){if(!audioCtx)return;try{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.frequency.value=1200;g.gain.value=.15;o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+.12);}catch(e){}}
 const p2=n=>String(n).padStart(2,'0');
@@ -313,23 +376,86 @@ function capture(auto){
   const f=$('#flash');f.classList.add('go');requestAnimationFrame(()=>requestAnimationFrame(()=>f.classList.remove('go')));beep();
   const lv=level(),r=lastRes;
   c.toBlob(b=>{lastBlob=b;const pid=($('#pid').value.trim()||'noID').replace(/[^\w-]/g,'_');lastName=`${pid}_${$('#tp').value}_${stamp()}.jpg`;
-    $('#shot').src=URL.createObjectURL(b);$('#shotOv').getContext('2d').clearRect(0,0,99999,99999);cmpOn=false;$('#cmpBtn').textContent='1回目と重ねる';
     $('#shotInfo').textContent=`${lastName} ・ ${c.width}×${c.height}px ・ ${auto?'自動':'手動'}`+
-      (r&&ref?` ・ 一致度 ${Math.max(0,r.zero).toFixed(2)}`:'')+(lv?` ・ 水平 左右${lv.roll.toFixed(1)}° 前後${lv.pitch.toFixed(1)}°`:'');
-    $('#saveMsg').textContent='';$('#cmpBtn').hidden=!ref;$('#sheet').hidden=false;},'image/jpeg',0.95);
+      (r&&ref?` ・ 一致度 ${Math.min(1,Math.max(0,r.zero)).toFixed(2)}`:'')+(lv?` ・ 水平 左右${lv.roll.toFixed(1)}° 前後${lv.pitch.toFixed(1)}°`:'');
+    openCompare(b);
+    const info=(auto?'自動':'手動')+(r&&ref?' 一致度'+Math.min(1,Math.max(0,r.zero)).toFixed(2):'');
+    $('#saveMsg').textContent='アプリ内に保存中…';
+    dbPut({id:Date.now(),name:lastName,blob:b,info,time:new Date().toISOString()})
+      .then(()=>{$('#saveMsg').textContent='✓ アプリ内に保存しました(撮り直しても消えません)';$('#saveMsg').style.color='var(--ok)';refreshCount();})
+      .catch(()=>{$('#saveMsg').textContent='アプリ内に保存できませんでした。「写真を保存」を押してください';$('#saveMsg').style.color='var(--bad)';});
+  },'image/jpeg',0.95);
 }
 $('#shutter').onclick=()=>{if(!stream){start();return;}capture(false);};
-$('#retake').onclick=()=>{$('#sheet').hidden=true;okSince=0;};
-$('#saveBtn').onclick=async()=>{if(!lastBlob)return;const file=new File([lastBlob],lastName,{type:'image/jpeg'});
-  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});$('#saveMsg').textContent='共有メニューで「画像を保存」を選ぶと写真アプリに保存されます';return;}
-    catch(e){if(e.name==='AbortError'){$('#saveMsg').textContent='保存をキャンセルしました';return;}}}
-  const a=document.createElement('a');a.href=URL.createObjectURL(lastBlob);a.download=lastName;document.body.appendChild(a);a.click();a.remove();
-  $('#saveMsg').textContent='ダウンロードしました(「ファイル」アプリのダウンロードに保存されます)';};
-let cmpOn=false;
-$('#cmpBtn').onclick=()=>{cmpOn=!cmpOn;const c=$('#shotOv'),box=c.parentElement,img=$('#shot'),d=window.devicePixelRatio||1;
-  c.width=box.clientWidth*d;c.height=box.clientHeight*d;const g=c.getContext('2d');g.clearRect(0,0,c.width,c.height);
-  if(cmpOn&&refEdge){const iw=img.naturalWidth,ih=img.naturalHeight,s=Math.min(c.width/iw,c.height/ih),w=iw*s,h=ih*s;g.drawImage(refEdge,(c.width-w)/2,(c.height-h)/2,w,h);}
-  $('#cmpBtn').textContent=cmpOn?'重ねを消す':'1回目と重ねる';};
+$('#retake').onclick=()=>{$('#sheet').hidden=true;clearInterval(CV.timer);CV.timer=null;okSince=0;};
+$('#saveBtn').onclick=()=>{if(!lastBlob)return;$('#saveMsg').style.color='';shareFiles([new File([lastBlob],lastName,{type:'image/jpeg'})],$('#saveMsg'));};
+/* ---------- comparison viewer: 1回目 vs 今回 ---------- */
+const CV={cur:null,W:0,H:0,mode:'ghost',vals:{ghost:50,wipe:50,flick:50},zoom:1,px:0,py:0,curEdge:null,refEdge:null,refFor:null,flip:false,timer:null};
+const cmp=$('#cmp');
+function edgeOf(img,W,H,isCover,col){const EW=800,EH=Math.round(EW*H/W),em=sobel(blur(gray(img,EW,EH,isCover),EW,EH),EW,EH),
+  srt=Float32Array.from(em).sort(),t=srt[Math.floor(srt.length*.9)]||1,c=document.createElement('canvas');c.width=EW;c.height=EH;
+  const g=c.getContext('2d'),id=g.createImageData(EW,EH);
+  for(let i=0;i<em.length;i++)if(em[i]>t){id.data[i*4]=col[0];id.data[i*4+1]=col[1];id.data[i*4+2]=col[2];id.data[i*4+3]=Math.min(255,170+(em[i]-t)/t*120);}
+  g.putImageData(id,0,0);return c;}
+function openCompare(blob){
+  const im=new Image();im.onload=()=>{CV.cur=im;CV.W=im.naturalWidth;CV.H=im.naturalHeight;CV.curEdge=null;CV.refEdge=null;CV.zoom=1;CV.px=CV.py=0;
+    setMode(ref?CV.mode:'cur');renderCmp();};
+  im.src=URL.createObjectURL(blob);$('#sheet').hidden=false;
+  document.querySelectorAll('#cmode button').forEach(b=>{b.disabled=!ref&&b.dataset.m!=='cur';b.style.opacity=b.disabled?.35:1;});}
+function setMode(m){CV.mode=m;document.querySelectorAll('#cmode button').forEach(b=>b.classList.toggle('sel',b.dataset.m===m));
+  const lbl={ghost:'1回目の濃さ',wipe:'分割の位置',flick:'切り替えの速さ'}[m];$('#cLbl').parentElement.hidden=!lbl;
+  if(lbl){$('#cLbl').textContent=lbl;$('#cSlider').value=CV.vals[m];}
+  $('#cLegend').textContent={side:'左: 1回目 / 右: 今回(拡大・移動は左右で連動)',ghost:'今回の写真の上に1回目を透かして表示',
+    edge:'水色: 1回目の輪郭 / ピンク: 今回の輪郭。2色が重なっていれば同じ位置です',wipe:'境目より左が1回目、右が今回',
+    diff:'同じところは黒く、違うところは明るく表示されます',flick:'1回目と今回を交互に表示。動いて見える部分がずれています',cur:'今回の写真だけを表示'}[m]||'';
+  clearInterval(CV.timer);CV.timer=null;
+  if(m==='flick'){const tick=()=>{CV.flip=!CV.flip;renderCmp();};CV.timer=setInterval(tick,1300-CV.vals.flick*11);}
+  if(m==='edge'&&CV.cur){if(!CV.curEdge)CV.curEdge=edgeOf(CV.cur,CV.W,CV.H,false,[255,90,170]);if(!CV.refEdge&&ref)CV.refEdge=edgeOf(ref,CV.W,CV.H,true,[95,208,255]);}
+  renderCmp();}
+document.querySelectorAll('#cmode button').forEach(b=>b.onclick=()=>{if(!b.disabled)setMode(b.dataset.m);});
+$('#cSlider').oninput=()=>{const m=CV.mode;if(CV.vals[m]==null)return;CV.vals[m]=+$('#cSlider').value;if(m==='flick')setMode('flick');else renderCmp();};
+function renderCmp(){
+  if(!CV.cur||$('#sheet').hidden)return;const box=$('#cbox'),d=window.devicePixelRatio||1,cw=Math.round(box.clientWidth*d),ch=Math.round(box.clientHeight*d);
+  if(cmp.width!==cw||cmp.height!==ch){cmp.width=cw;cmp.height=ch;}const g=cmp.getContext('2d');
+  g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.fillStyle='#000';g.fillRect(0,0,cw,ch);
+  const {W,H}=CV,m=CV.mode;
+  const place=(ax,aw)=>{const s=Math.min(aw/W,ch/H)*CV.zoom;return{s,ox:ax+(aw-W*s)/2+CV.px*d,oy:(ch-H*s)/2+CV.py*d};};
+  const drawCur=t=>{g.setTransform(t.s,0,0,t.s,t.ox,t.oy);g.drawImage(CV.cur,0,0,W,H);};
+  const drawRef=t=>{g.setTransform(t.s,0,0,t.s,t.ox,t.oy);cover(g,ref,W,H);};
+  const label=(txt,x,y)=>{g.setTransform(1,0,0,1,0,0);g.globalAlpha=1;g.globalCompositeOperation='source-over';g.font=`700 ${13*d}px sans-serif`;
+    const w=g.measureText(txt).width+12*d;g.fillStyle='rgba(0,0,0,.65)';g.fillRect(x,y,w,22*d);g.fillStyle='#fff';g.fillText(txt,x+6*d,y+16*d);};
+  if(m==='side'&&ref){const hw=cw/2;
+    g.save();g.beginPath();g.rect(0,0,hw,ch);g.clip();drawRef(place(0,hw));g.restore();
+    g.save();g.beginPath();g.rect(hw,0,hw,ch);g.clip();drawCur(place(hw,hw));g.restore();
+    g.setTransform(1,0,0,1,0,0);g.fillStyle='#5fd0ff';g.fillRect(hw-1*d,0,2*d,ch);
+    // matching horizontal guide lines across both halves
+    g.strokeStyle='rgba(255,209,102,.7)';g.lineWidth=1*d;g.setLineDash([6*d,6*d]);for(const f of [1/3,1/2,2/3]){g.beginPath();g.moveTo(0,ch*f);g.lineTo(cw,ch*f);g.stroke();}g.setLineDash([]);
+    label('1回目',6*d,6*d);label('今回',hw+6*d,6*d);return;}
+  const t=place(0,cw);
+  if(m==='cur'||!ref){drawCur(t);label('今回',6*d,6*d);return;}
+  if(m==='ghost'){drawCur(t);g.globalAlpha=CV.vals.ghost/100;drawRef(t);g.globalAlpha=1;label(`今回 + 1回目(${CV.vals.ghost}%)`,6*d,6*d);return;}
+  if(m==='edge'){drawCur(t);g.setTransform(1,0,0,1,0,0);g.fillStyle='rgba(0,0,0,.55)';g.fillRect(0,0,cw,ch);
+    g.setTransform(t.s,0,0,t.s,t.ox,t.oy);if(CV.refEdge)g.drawImage(CV.refEdge,0,0,W,H);if(CV.curEdge)g.drawImage(CV.curEdge,0,0,W,H);label('輪郭2色',6*d,6*d);return;}
+  if(m==='wipe'){drawCur(t);const x=cw*CV.vals.wipe/100;g.setTransform(1,0,0,1,0,0);g.save();g.beginPath();g.rect(0,0,x,ch);g.clip();drawRef(t);g.restore();
+    g.setTransform(1,0,0,1,0,0);g.fillStyle='#5fd0ff';g.fillRect(x-1.5*d,0,3*d,ch);label('1回目',6*d,6*d);label('今回',cw-60*d,6*d);return;}
+  if(m==='diff'){drawCur(t);g.globalCompositeOperation='difference';drawRef(t);g.globalCompositeOperation='source-over';label('差分',6*d,6*d);return;}
+  if(m==='flick'){if(CV.flip){drawRef(t);label('1回目',6*d,6*d);}else{drawCur(t);label('今回',6*d,6*d);}return;}
+}
+new ResizeObserver(()=>renderCmp()).observe($('#cbox'));
+// zoom & pan (drag, pinch, buttons)
+const ptrs=new Map();let pinch0=null;
+cmp.addEventListener('pointerdown',e=>{cmp.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch0={d:Math.hypot(a.x-b.x,a.y-b.y),z:CV.zoom};}});
+cmp.addEventListener('pointermove',e=>{const p=ptrs.get(e.pointerId);if(!p)return;
+  if(ptrs.size===2&&pinch0){ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});const [a,b]=[...ptrs.values()];
+    CV.zoom=Math.max(1,Math.min(12,pinch0.z*Math.hypot(a.x-b.x,a.y-b.y)/pinch0.d));renderCmp();return;}
+  CV.px+=e.clientX-p.x;CV.py+=e.clientY-p.y;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});renderCmp();});
+const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch0=null;};
+cmp.addEventListener('pointerup',up);cmp.addEventListener('pointercancel',up);
+cmp.addEventListener('wheel',e=>{e.preventDefault();CV.zoom=Math.max(1,Math.min(12,CV.zoom*(e.deltaY<0?1.15:1/1.15)));renderCmp();},{passive:false});
+$('#cZin').onclick=()=>{CV.zoom=Math.min(12,CV.zoom*1.4);renderCmp();};
+$('#cZout').onclick=()=>{CV.zoom=Math.max(1,CV.zoom/1.4);if(CV.zoom===1){CV.px=CV.py=0;}renderCmp();};
+$('#cFit').onclick=()=>{CV.zoom=1;CV.px=CV.py=0;renderCmp();};
 })();
 </script>
 </body>
